@@ -4,13 +4,13 @@ import pandas as pd
 import torch
 import re
 import emoji
-import nltk
 import matplotlib.pyplot as plt
 
 from wordcloud import WordCloud
 from nltk.tokenize import word_tokenize
 from transformers import AutoTokenizer, AutoModelForSequenceClassification
 from huggingface_hub import hf_hub_download
+
 
 # =====================================================
 # KONFIGURASI
@@ -34,52 +34,141 @@ LABEL_COLORS = {
 }
 
 # =====================================================
-# STYLE
+# STYLE WEBSITE
 # =====================================================
 
 st.markdown("""
 <style>
+
 .stApp {
-    background-color: #F7F9FC;
+    background-color: #F5F7FB;
 }
-.main-title {
+
+header[data-testid="stHeader"] {
+    background: transparent;
+}
+
+.block-container {
+    max-width: 1200px;
+    padding-top: 2rem;
+    padding-bottom: 3rem;
+}
+
+.hero {
+    background: linear-gradient(135deg, #172B56, #1D4E7E);
+    padding: 32px;
+    border-radius: 16px;
+    color: white;
+    margin-bottom: 25px;
+}
+
+.hero h1 {
+    color: white;
     font-size: 32px;
     font-weight: 800;
-    color: #172554;
+    margin-bottom: 8px;
 }
-.subtitle {
-    color: #64748B;
+
+.hero p {
+    color: #D4DDEA;
     font-size: 15px;
+    margin-bottom: 0;
 }
-.metric-card {
+
+.section-card {
     background: white;
-    padding: 22px;
+    border: 1px solid #E5E9F2;
     border-radius: 14px;
-    border: 1px solid #E2E8F0;
+    padding: 22px;
+    margin-bottom: 18px;
 }
-.metric-label {
-    color: #64748B;
-    font-size: 14px;
-}
-.metric-value {
-    font-size: 30px;
-    font-weight: 800;
-    color: #172554;
-}
+
 .section-title {
     color: #172554;
-    font-size: 22px;
-    font-weight: 700;
+    font-size: 21px;
+    font-weight: 800;
+    margin-bottom: 5px;
 }
-div.stButton > button {
+
+.section-desc {
+    color: #64748B;
+    font-size: 13px;
+    margin-bottom: 18px;
+}
+
+.metric-card {
+    background: white;
+    border: 1px solid #E2E8F0;
+    border-radius: 13px;
+    padding: 20px;
+    min-height: 115px;
+}
+
+.metric-label {
+    color: #64748B;
+    font-size: 13px;
+}
+
+.metric-value {
+    font-size: 29px;
+    font-weight: 800;
+    color: #172554;
+    margin-top: 5px;
+}
+
+.result-card {
+    background: white;
+    border: 1px solid #E2E8F0;
+    border-radius: 14px;
+    padding: 25px;
+    margin-top: 15px;
+}
+
+.result-label {
+    color: #64748B;
+    font-size: 13px;
+}
+
+.result-value {
+    font-size: 30px;
+    font-weight: 800;
+}
+
+div.stButton > button,
+div.stDownloadButton > button {
     border-radius: 9px;
-    font-weight: 600;
+    font-weight: 700;
+    min-height: 42px;
 }
+
+div[data-testid="stFileUploader"] {
+    background: white;
+    border-radius: 10px;
+}
+
+[data-testid="stSidebar"] {
+    background-color: #FFFFFF;
+    border-right: 1px solid #E5E9F2;
+}
+
+[data-testid="stSidebar"] h1 {
+    color: #172554;
+}
+
+h2, h3 {
+    color: #172554;
+}
+
+footer {
+    visibility: hidden;
+}
+
 </style>
 """, unsafe_allow_html=True)
 
+
 # =====================================================
-# LOAD KAMUS NORMALISASI DARI HUGGING FACE
+# LOAD KAMUS NORMALISASI
 # =====================================================
 
 @st.cache_resource
@@ -99,38 +188,35 @@ def load_normalizer():
         kata_alay = str(row["alay"]).lower()
         kata_baku = str(row["baku"]).lower()
 
-        if kata_alay not in normalize_dict:
-            normalize_dict[kata_alay] = kata_baku
+        normalize_dict.setdefault(
+            kata_alay,
+            kata_baku
+        )
 
     return normalize_dict
+
 
 # =====================================================
 # PREPROCESSING
 # =====================================================
 
-character = [
-    '.', ',', ';', ':', '-,', '...', '..', '?', '!',
-    '(', ')', '[', ']', '{', '}', '<', '>', '"', '/',
-    '\\', "'", '#', '-', '@'
-] + list(
-    "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
-)
-
 def repeatcharClean(text):
+
+    character = list(
+        "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
+    )
 
     for char in character:
 
-        charac_long = 5
+        for n in (5, 4, 3):
 
-        while charac_long > 2:
-
-            repeated = char * charac_long
-
-            text = text.replace(repeated, char)
-
-            charac_long -= 1
+            text = text.replace(
+                char * n,
+                char
+            )
 
     return text
+
 
 def clean_review(text):
 
@@ -140,7 +226,11 @@ def clean_review(text):
 
     text = emoji.demojize(text)
 
-    text = re.sub(r':[A-Za-z_-]+:', ' ', text)
+    text = re.sub(
+        r':[A-Za-z_-]+:',
+        ' ',
+        text
+    )
 
     text = re.sub(
         r"([xX;:]'?[dDpPvVoO3)(])",
@@ -184,19 +274,15 @@ def clean_review(text):
 
     return text.strip()
 
+
 def normalize_review(text):
 
     normalize_dict = load_normalizer()
 
-    try:
-        tokens = word_tokenize(text)
-
-    except LookupError:
-
-        nltk.download("punkt", quiet=True)
-        nltk.download("punkt_tab", quiet=True)
-
-        tokens = word_tokenize(text)
+    tokens = word_tokenize(
+        text,
+        preserve_line=True
+    )
 
     tokens = [
         normalize_dict[token]
@@ -207,23 +293,26 @@ def normalize_review(text):
 
     return " ".join(tokens)
 
+
 def preprocess_text(text):
 
     cleaned = clean_review(text)
 
     normalized = normalize_review(cleaned)
 
-    return normalized
+    return cleaned, normalized
+
 
 # =====================================================
-# LOAD MODEL DARI HUGGING FACE
+# LOAD MODEL HUGGING FACE
 # =====================================================
 
 @st.cache_resource
 def load_model():
 
     model = AutoModelForSequenceClassification.from_pretrained(
-        MODEL_REPO
+        MODEL_REPO,
+        use_safetensors=True
     )
 
     tokenizer = AutoTokenizer.from_pretrained(
@@ -235,6 +324,11 @@ def load_model():
     model.eval()
 
     return model, tokenizer
+
+
+# =====================================================
+# MEMUAT RESOURCE
+# =====================================================
 
 try:
 
@@ -256,6 +350,7 @@ except Exception as e:
     )
 
     st.stop()
+
 
 # =====================================================
 # MAPPING LABEL
@@ -281,8 +376,6 @@ def get_label(index):
     if label in label_mapping:
         return label_mapping[label]
 
-    # Mapping sesuai urutan label training:
-    # 0 = Positive, 1 = Neutral, 2 = Negative
     fallback_mapping = {
         0: "Positif",
         1: "Netral",
@@ -291,13 +384,14 @@ def get_label(index):
 
     return fallback_mapping.get(index, label)
 
+
 # =====================================================
 # PREDIKSI SATU TEKS
 # =====================================================
 
 def predict_text(text):
 
-    processed = preprocess_text(text)
+    cleaned, processed = preprocess_text(text)
 
     if not processed:
         raise ValueError("Teks tidak boleh kosong.")
@@ -310,7 +404,16 @@ def predict_text(text):
         padding=True
     )
 
-    with torch.no_grad():
+    token_count = len(
+        tokenizer.encode(
+            processed,
+            truncation=False
+        )
+    )
+
+    truncated = token_count > 512
+
+    with torch.inference_mode():
 
         outputs = model(**inputs)
 
@@ -332,7 +435,8 @@ def predict_text(text):
         key=scores.get
     )
 
-    return prediction, scores, processed
+    return prediction, scores, cleaned, processed, truncated
+
 
 # =====================================================
 # PREDIKSI BANYAK TEKS
@@ -356,47 +460,92 @@ def predict_batch(texts):
             start:start + batch_size
         ]
 
-        processed_texts = [
-            preprocess_text(str(text))
+        cleaned_texts = [
+            clean_review(str(text))
             for text in batch_texts
         ]
 
-        inputs = tokenizer(
-            processed_texts,
-            return_tensors="pt",
-            truncation=True,
-            max_length=512,
-            padding=True
-        )
+        processed_texts = [
+            normalize_review(text)
+            for text in cleaned_texts
+        ]
 
-        with torch.no_grad():
+        valid_positions = [
+            i for i, text in enumerate(processed_texts)
+            if text.strip()
+        ]
 
-            outputs = model(**inputs)
+        batch_predictions = {}
 
-            probabilities = torch.softmax(
-                outputs.logits,
-                dim=-1
+        if valid_positions:
+
+            valid_texts = [
+                processed_texts[i]
+                for i in valid_positions
+            ]
+
+            inputs = tokenizer(
+                valid_texts,
+                return_tensors="pt",
+                truncation=True,
+                max_length=512,
+                padding=True
             )
 
-        for i, probs in enumerate(probabilities):
+            with torch.inference_mode():
 
-            scores = {}
+                outputs = model(**inputs)
 
-            for index, probability in enumerate(probs):
-
-                label = get_label(index)
-
-                scores[label] = (
-                    float(probability.item()) * 100
+                probabilities = torch.softmax(
+                    outputs.logits,
+                    dim=-1
                 )
 
-            prediction = max(
-                scores,
-                key=scores.get
-            )
+            for position, probs in zip(
+                valid_positions,
+                probabilities
+            ):
+
+                scores = {}
+
+                for index, probability in enumerate(probs):
+
+                    label = get_label(index)
+
+                    scores[label] = (
+                        float(probability.item()) * 100
+                    )
+
+                prediction = max(
+                    scores,
+                    key=scores.get
+                )
+
+                batch_predictions[position] = (
+                    prediction,
+                    scores
+                )
+
+        for i, original in enumerate(batch_texts):
+
+            if i not in batch_predictions:
+
+                results.append({
+                    "Teks": original,
+                    "Teks Preprocessing": "",
+                    "Sentimen": "Tidak dapat diproses",
+                    "Confidence": 0,
+                    "Positif (%)": 0,
+                    "Netral (%)": 0,
+                    "Negatif (%)": 0
+                })
+
+                continue
+
+            prediction, scores = batch_predictions[i]
 
             results.append({
-                "Teks": batch_texts[i],
+                "Teks": original,
                 "Teks Preprocessing": processed_texts[i],
                 "Sentimen": prediction,
                 "Confidence": round(
@@ -430,11 +579,29 @@ def predict_batch(texts):
 
     return pd.DataFrame(results)
 
+
 # =====================================================
-# SIDEBAR
+# HEADER WEBSITE
 # =====================================================
 
-st.sidebar.title("📊 IndoBERT Sentiment")
+st.markdown("""
+<div class="hero">
+    <h1>Analisis Sentimen</h1>
+    <p>
+        Kenali sentimen positif, netral, atau negatif
+        dalam teks berbahasa Indonesia menggunakan IndoBERT.
+    </p>
+</div>
+""", unsafe_allow_html=True)
+
+
+# =====================================================
+# NAVIGASI
+# =====================================================
+
+st.sidebar.markdown(
+    "## 📊 Analisis Sentimen"
+)
 
 st.sidebar.caption(
     "Aplikasi Analisis Sentimen Bahasa Indonesia"
@@ -443,31 +610,315 @@ st.sidebar.caption(
 page = st.sidebar.radio(
     "MENU UTAMA",
     [
-        "Dashboard",
         "Prediksi Teks",
-        "Batch Prediction"
+        "Batch Prediction",
+        "Dashboard"
     ]
 )
 
 st.sidebar.divider()
 
-st.sidebar.info("Model: IndoBERT Fine-Tuning")
+st.sidebar.info(
+    "Model: IndoBERT Fine-Tuning"
+)
 
 st.sidebar.caption("Perangkat: CPU")
+
+
+# =====================================================
+# PREDIKSI TEKS
+# =====================================================
+
+if page == "Prediksi Teks":
+
+    st.markdown(
+        '<div class="section-title">Masukkan Teks</div>',
+        unsafe_allow_html=True
+    )
+
+    st.markdown(
+        '<div class="section-desc">Ketik atau tempel teks yang ingin dianalisis.</div>',
+        unsafe_allow_html=True
+    )
+
+    text_input = st.text_area(
+        "Teks yang ingin dianalisis",
+        placeholder="Misalnya, proses pengajuannya mudah dan cepat.",
+        height=150,
+        max_chars=5000
+    )
+
+    st.caption(
+        f"{len(text_input)} / 5.000 karakter"
+    )
+
+    st.markdown("**Coba contoh:**")
+
+    example1, example2, example3 = st.columns(3)
+
+    with example1:
+        if st.button("😊 Positif", use_container_width=True):
+            st.session_state["example_text"] = (
+                "Aplikasi sangat membantu dan prosesnya cepat"
+            )
+            st.rerun()
+
+    with example2:
+        if st.button("😐 Netral", use_container_width=True):
+            st.session_state["example_text"] = (
+                "Saya ingin mengetahui informasi lebih lanjut"
+            )
+            st.rerun()
+
+    with example3:
+        if st.button("😠 Negatif", use_container_width=True):
+            st.session_state["example_text"] = (
+                "Saya kecewa karena pelayanan sangat buruk"
+            )
+            st.rerun()
+
+    if "example_text" in st.session_state:
+        st.info(
+            "Contoh teks: " + st.session_state["example_text"]
+        )
+
+    if st.button(
+        "🔍 Deteksi Sentimen",
+        type="primary",
+        use_container_width=True
+    ):
+
+        if not text_input.strip():
+
+            st.warning(
+                "Silakan masukkan teks terlebih dahulu."
+            )
+
+        else:
+
+            try:
+
+                with st.spinner("Sedang menganalisis teks..."):
+
+                    prediction, scores, cleaned, processed, truncated = predict_text(
+                        text_input
+                    )
+
+                color = LABEL_COLORS[prediction]
+
+                st.markdown(
+                    f"""
+                    <div class="result-card">
+                        <div class="result-label">Sentimen Terdeteksi</div>
+                        <div class="result-value" style="color:{color}">
+                            {prediction}
+                        </div>
+                        <div class="result-label">
+                            Confidence Score: {scores[prediction]:.2f}%
+                        </div>
+                    </div>
+                    """,
+                    unsafe_allow_html=True
+                )
+
+                st.write("")
+
+                st.subheader("Probabilitas Sentimen")
+
+                for label in LABEL_ORDER:
+
+                    score = scores[label]
+
+                    st.write(
+                        f"**{label}: {score:.2f}%**"
+                    )
+
+                    st.progress(
+                        min(score / 100, 1.0)
+                    )
+
+                if truncated:
+                    st.warning(
+                        "Teks melebihi batas 512 token. "
+                        "Prediksi hanya menggunakan bagian awal teks."
+                    )
+
+                with st.expander("Detail pemrosesan teks"):
+
+                    st.write("**Setelah dibersihkan:**")
+                    st.write(cleaned)
+
+                    st.write("**Setelah normalisasi:**")
+                    st.write(processed)
+
+            except Exception as e:
+
+                st.error(
+                    f"Terjadi kesalahan: {e}"
+                )
+
+
+# =====================================================
+# BATCH PREDICTION
+# =====================================================
+
+elif page == "Batch Prediction":
+
+    st.markdown(
+        '<div class="section-title">Batch Prediction</div>',
+        unsafe_allow_html=True
+    )
+
+    st.markdown(
+        '<div class="section-desc">Unggah file CSV atau Excel untuk menganalisis banyak ulasan sekaligus.</div>',
+        unsafe_allow_html=True
+    )
+
+    uploaded_file = st.file_uploader(
+        "Upload dataset",
+        type=["csv", "xlsx"]
+    )
+
+    if uploaded_file is not None:
+
+        try:
+
+            if uploaded_file.name.lower().endswith(".csv"):
+
+                uploaded_df = pd.read_csv(uploaded_file)
+
+            else:
+
+                uploaded_df = pd.read_excel(uploaded_file)
+
+            if uploaded_df.empty:
+
+                st.error("File tidak memiliki data.")
+
+                st.stop()
+
+            st.success(
+                f"File berhasil dibaca: {len(uploaded_df)} baris."
+            )
+
+            st.subheader("Preview Dataset")
+
+            st.dataframe(
+                uploaded_df.head(10),
+                use_container_width=True
+            )
+
+            text_column = st.selectbox(
+                "Pilih kolom yang berisi ulasan:",
+                options=list(uploaded_df.columns),
+                index=(
+                    list(uploaded_df.columns).index("review_text")
+                    if "review_text" in uploaded_df.columns
+                    else 0
+                )
+            )
+
+            if st.button(
+                "🚀 Mulai Prediksi",
+                type="primary",
+                use_container_width=True
+            ):
+
+                texts = uploaded_df[text_column]
+
+                valid_mask = (
+                    texts.notna()
+                    & texts.astype(str).str.strip().ne("")
+                )
+
+                valid_df = uploaded_df.loc[
+                    valid_mask
+                ].copy()
+
+                invalid_count = (
+                    len(uploaded_df) - len(valid_df)
+                )
+
+                if valid_df.empty:
+
+                    st.error(
+                        "Tidak ada ulasan valid untuk dianalisis."
+                    )
+
+                else:
+
+                    with st.spinner(
+                        "Memproses seluruh ulasan..."
+                    ):
+
+                        result_df = predict_batch(
+                            valid_df[text_column].astype(str).tolist()
+                        )
+
+                    original_df = valid_df.reset_index(drop=True)
+
+                    result_df[text_column] = (
+                        original_df[text_column].astype(str).values
+                    )
+
+                    st.session_state["batch_results"] = result_df
+
+                    st.session_state["batch_original"] = original_df
+
+                    st.success(
+                        f"Berhasil menganalisis {len(result_df)} ulasan."
+                    )
+
+                    if invalid_count > 0:
+
+                        st.warning(
+                            f"{invalid_count} baris kosong dilewati."
+                        )
+
+                    st.subheader("Preview Hasil Prediksi")
+
+                    st.dataframe(
+                        result_df.head(20),
+                        use_container_width=True
+                    )
+
+                    csv_data = result_df.to_csv(
+                        index=False
+                    ).encode("utf-8-sig")
+
+                    st.download_button(
+                        label="⬇️ Download Hasil (CSV)",
+                        data=csv_data,
+                        file_name="hasil_analisis_sentimen.csv",
+                        mime="text/csv",
+                        type="primary",
+                        use_container_width=True
+                    )
+
+                    st.info(
+                        "Buka menu Dashboard untuk melihat grafik dan WordCloud."
+                    )
+
+        except Exception as e:
+
+            st.error(
+                f"File gagal diproses: {e}"
+            )
+
 
 # =====================================================
 # DASHBOARD
 # =====================================================
 
-if page == "Dashboard":
+elif page == "Dashboard":
 
     st.markdown(
-        '<div class="main-title">Dashboard Analisis Sentimen</div>',
+        '<div class="section-title">Dashboard Analisis Sentimen</div>',
         unsafe_allow_html=True
     )
 
     st.markdown(
-        '<div class="subtitle">Ringkasan hasil analisis ulasan menggunakan IndoBERT.</div>',
+        '<div class="section-desc">Ringkasan hasil analisis ulasan menggunakan IndoBERT.</div>',
         unsafe_allow_html=True
     )
 
@@ -483,6 +934,10 @@ if page == "Dashboard":
 
     df = st.session_state["batch_results"]
 
+    df = df[
+        df["Sentimen"].isin(LABEL_ORDER)
+    ].copy()
+
     total = len(df)
 
     positive = (df["Sentimen"] == "Positif").sum()
@@ -494,13 +949,13 @@ if page == "Dashboard":
     c1, c2, c3, c4 = st.columns(4)
 
     metrics = [
-        (c1, "Total Ulasan", total, "#172554"),
-        (c2, "Positif", positive, "#16A34A"),
-        (c3, "Netral", neutral, "#64748B"),
-        (c4, "Negatif", negative, "#DC2626")
+        (c1, "Total Ulasan", total),
+        (c2, "Positif", positive),
+        (c3, "Netral", neutral),
+        (c4, "Negatif", negative)
     ]
 
-    for col, label, value, color in metrics:
+    for col, label, value in metrics:
 
         with col:
 
@@ -508,9 +963,7 @@ if page == "Dashboard":
                 f"""
                 <div class="metric-card">
                     <div class="metric-label">{label}</div>
-                    <div class="metric-value" style="color:{color}">
-                        {value:,}
-                    </div>
+                    <div class="metric-value">{value:,}</div>
                 </div>
                 """,
                 unsafe_allow_html=True
@@ -528,10 +981,7 @@ if page == "Dashboard":
     sentiment_counts = (
         df["Sentimen"]
         .value_counts()
-        .reindex(
-            LABEL_ORDER,
-            fill_value=0
-        )
+        .reindex(LABEL_ORDER, fill_value=0)
     )
 
     with col1:
@@ -544,7 +994,11 @@ if page == "Dashboard":
             sentiment_counts.values,
             labels=sentiment_counts.index,
             autopct="%1.1f%%",
-            startangle=90
+            startangle=90,
+            colors=[
+                LABEL_COLORS[label]
+                for label in LABEL_ORDER
+            ]
         )
 
         ax.axis("equal")
@@ -557,7 +1011,10 @@ if page == "Dashboard":
 
         st.subheader("Bar Chart")
 
-        st.bar_chart(sentiment_counts)
+        st.bar_chart(
+            sentiment_counts,
+            color="#2563EB"
+        )
 
     st.divider()
 
@@ -614,240 +1071,19 @@ if page == "Dashboard":
                     f"Belum ada ulasan {sentiment.lower()}."
                 )
 
-# =====================================================
-# PREDIKSI TEKS TUNGGAL
-# =====================================================
-
-elif page == "Prediksi Teks":
-
-    st.markdown(
-        '<div class="main-title">Prediksi Sentimen Teks</div>',
-        unsafe_allow_html=True
-    )
-
-    st.markdown(
-        "Masukkan satu ulasan untuk mengetahui sentimennya."
-    )
-
-    text_input = st.text_area(
-        "Masukkan ulasan:",
-        placeholder="Contoh: Pelayanannya bagus dan pengirimannya cepat...",
-        height=150
-    )
-
-    if st.button(
-        "🔍 Analisis Sentimen",
-        type="primary"
-    ):
-
-        if not text_input.strip():
-
-            st.warning(
-                "Silakan masukkan teks terlebih dahulu."
-            )
-
-        else:
-
-            try:
-
-                with st.spinner("Sedang menganalisis teks..."):
-
-                    prediction, scores, processed = predict_text(
-                        text_input
-                    )
-
-                st.divider()
-
-                st.subheader("Hasil Prediksi")
-
-                color = LABEL_COLORS[prediction]
-
-                st.markdown(
-                    f"""
-                    <div class="metric-card">
-                        <div class="metric-label">Hasil Sentimen</div>
-                        <div class="metric-value" style="color:{color}">
-                            {prediction}
-                        </div>
-                    </div>
-                    """,
-                    unsafe_allow_html=True
-                )
-
-                st.write("")
-
-                st.subheader("Confidence Score")
-
-                for label in LABEL_ORDER:
-
-                    score = scores[label]
-
-                    st.write(
-                        f"**{label}: {score:.2f}%**"
-                    )
-
-                    st.progress(
-                        min(score / 100, 1.0)
-                    )
-
-                with st.expander("Lihat hasil preprocessing"):
-
-                    st.write(processed)
-
-            except Exception as e:
-
-                st.error(f"Terjadi kesalahan: {e}")
 
 # =====================================================
-# BATCH PREDICTION
+# FOOTER
 # =====================================================
 
-elif page == "Batch Prediction":
-
-    st.markdown(
-        '<div class="main-title">Batch Prediction</div>',
-        unsafe_allow_html=True
-    )
-
-    st.markdown(
-        "Unggah file CSV atau Excel untuk menganalisis banyak ulasan sekaligus."
-    )
-
-    uploaded_file = st.file_uploader(
-        "Upload dataset",
-        type=["csv", "xlsx"]
-    )
-
-    if uploaded_file is not None:
-
-        try:
-
-            if uploaded_file.name.lower().endswith(".csv"):
-
-                uploaded_df = pd.read_csv(uploaded_file)
-
-            else:
-
-                uploaded_df = pd.read_excel(uploaded_file)
-
-            if uploaded_df.empty:
-
-                st.error("File tidak memiliki data.")
-
-                st.stop()
-
-            if len(uploaded_df.columns) == 0:
-
-                st.error("File tidak memiliki kolom.")
-
-                st.stop()
-
-            st.success(
-                f"File berhasil dibaca: {len(uploaded_df)} baris."
-            )
-
-            st.subheader("Preview Dataset")
-
-            st.dataframe(
-                uploaded_df.head(10),
-                use_container_width=True
-            )
-
-            text_column = st.selectbox(
-                "Pilih kolom yang berisi ulasan:",
-                options=list(uploaded_df.columns),
-                index=(
-                    list(uploaded_df.columns).index("review_text")
-                    if "review_text" in uploaded_df.columns
-                    else 0
-                )
-            )
-
-            if st.button(
-                "🚀 Mulai Prediksi",
-                type="primary"
-            ):
-
-                texts = uploaded_df[text_column]
-
-                valid_mask = (
-                    texts.notna()
-                    & texts.astype(str).str.strip().ne("")
-                )
-
-                valid_df = uploaded_df.loc[
-                    valid_mask
-                ].copy()
-
-                invalid_count = (
-                    len(uploaded_df) - len(valid_df)
-                )
-
-                if valid_df.empty:
-
-                    st.error(
-                        "Tidak ada ulasan valid untuk dianalisis."
-                    )
-
-                else:
-
-                    with st.spinner(
-                        "Memproses seluruh ulasan..."
-                    ):
-
-                        result_df = predict_batch(
-                            valid_df[text_column].astype(str).tolist()
-                        )
-
-                    original_df = valid_df.reset_index(drop=True)
-
-                    result_df["Teks"] = (
-                        original_df[text_column].astype(str).values
-                    )
-
-                    result_df = pd.concat(
-                        [
-                            original_df,
-                            result_df.drop(columns=["Teks"])
-                        ],
-                        axis=1
-                    )
-
-                    st.session_state["batch_results"] = result_df
-
-                    st.success(
-                        f"Berhasil menganalisis {len(result_df)} ulasan."
-                    )
-
-                    if invalid_count > 0:
-
-                        st.warning(
-                            f"{invalid_count} baris kosong dilewati."
-                        )
-
-                    st.subheader("Preview Hasil Prediksi")
-
-                    st.dataframe(
-                        result_df.head(20),
-                        use_container_width=True
-                    )
-
-                    csv_data = result_df.to_csv(
-                        index=False
-                    ).encode("utf-8-sig")
-
-                    st.download_button(
-                        label="⬇️ Download Hasil (CSV)",
-                        data=csv_data,
-                        file_name="hasil_analisis_sentimen.csv",
-                        mime="text/csv",
-                        type="primary"
-                    )
-
-                    st.info(
-                        "Buka menu Dashboard untuk melihat grafik dan WordCloud hasil analisis."
-                    )
-
-        except Exception as e:
-
-            st.error(f"File gagal diproses: {e}")
+st.markdown("""
+<hr>
+<div style="
+    text-align:center;
+    color:#64748B;
+    font-size:12px;
+    padding:15px;
+">
+    Analisis Sentimen · IndoBERT
+</div>
+""", unsafe_allow_html=True)
