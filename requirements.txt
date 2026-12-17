@@ -1,0 +1,13 @@
+streamlit
+pandas
+numpy
+torch
+transformers
+huggingface_hub
+safetensors
+sentencepiece
+matplotlib
+wordcloud
+nltk
+emoji
+openpyxl
